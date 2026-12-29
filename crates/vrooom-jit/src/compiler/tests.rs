@@ -893,16 +893,16 @@ mod atomic_float32 {
              shared float y;
              void main() {
                  atomicStore(x, 1.5, gl_ScopeDevice, gl_StorageSemanticsBuffer,
-                             gl_SemanticsRelaxed);
+                             gl_SemanticsRelease);
                  atomicStore(y, -2.5, gl_ScopeWorkgroup, gl_StorageSemanticsShared,
-                             gl_SemanticsRelaxed);
+                             gl_SemanticsRelease);
                  outv[0] = atomicExchange(x, 3.25);
                  outv[1] = atomicExchange(y, 4.5);
                  float v = atomicLoad(x, gl_ScopeDevice, gl_StorageSemanticsBuffer,
-                                      gl_SemanticsRelaxed);
+                                      gl_SemanticsAcquire);
                  outv[2] = atomicAdd(y, v);
                  outv[3] = atomicLoad(y, gl_ScopeWorkgroup, gl_StorageSemanticsShared,
-                                      gl_SemanticsRelaxed);
+                                      gl_SemanticsAcquire);
              }",
         )
         .unwrap();
@@ -979,7 +979,7 @@ mod atomic_float32 {
     #[test]
     fn rejects_float64_atomics() {
         for op in [
-            "atomicLoad(x, gl_ScopeDevice, gl_StorageSemanticsBuffer, gl_SemanticsRelaxed)",
+            "atomicLoad(x, gl_ScopeDevice, gl_StorageSemanticsBuffer, gl_SemanticsAcquire)",
             "atomicExchange(x, 1.0lf)",
             "atomicAdd(x, 1.0lf)",
         ] {
@@ -995,7 +995,7 @@ mod atomic_float32 {
             "layout(binding=0) buffer B { double x; };
              void main() {
                  atomicStore(x, 1.0lf, gl_ScopeDevice, gl_StorageSemanticsBuffer,
-                             gl_SemanticsRelaxed);
+                             gl_SemanticsRelease);
              }",
         );
         assert!(matches!(
@@ -1011,13 +1011,14 @@ mod atomic_float32 {
 
     #[test]
     fn rejects_image_float_atomics_and_float2_min_max() {
-        const SEM: &str = "gl_ScopeDevice, gl_StorageSemanticsImage, gl_SemanticsRelaxed";
+        const SEM_LOAD: &str = "gl_ScopeDevice, gl_StorageSemanticsImage, gl_SemanticsAcquire";
+        const SEM_STORE: &str = "gl_ScopeDevice, gl_StorageSemanticsImage, gl_SemanticsRelease";
         for (ty, at) in [("image2D", "ivec2(0)"), ("imageBuffer", "0")] {
             for op in [
                 format!("imageAtomicAdd(img, {at}, 1.0)"),
                 format!("imageAtomicExchange(img, {at}, 1.0)"),
-                format!("imageAtomicLoad(img, {at}, {SEM})"),
-                format!("imageAtomicStore(img, {at}, 1.0, {SEM})"),
+                format!("imageAtomicLoad(img, {at}, {SEM_LOAD})"),
+                format!("imageAtomicStore(img, {at}, 1.0, {SEM_STORE})"),
             ] {
                 let src =
                     format!("layout(binding=0, r32f) uniform {ty} img; void main() {{ {op}; }}");
