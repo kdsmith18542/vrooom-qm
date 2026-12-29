@@ -32,6 +32,7 @@
 //!   JIT module setup, and CLIF vconst demotion.
 //! - [`prepass`]: Stage I/O slot collectors, `FsStaticInfo`, SPIR-V const folding, CFG simplification,
 //!   helper inlining, small const loop unrolling, wave-tex batch planning, and FS static analysis.
+//! - [`anchor`]: `Context::optimize` with values shared by sibling blocks computed only once.
 //! - [`helpers`]: Runtime math & texture helper declarations/imports (`MathHelperIds`, `MathHelperRefs`).
 //! - [`lower_core`]: `WaveLowerer` state, `SimdVal`/`PtrVal`/`ResourceVal`, f16 quantization,
 //!   ray-query helpers, and SSA/constant evaluation.
@@ -53,6 +54,7 @@
 //! - `tests`: Unit and end-to-end JIT shader execution tests.
 
 mod alu;
+mod anchor;
 mod dot_atomic;
 mod helpers;
 mod image;
@@ -67,6 +69,7 @@ mod wave_entry;
 #[cfg(test)]
 mod tests;
 
+use self::anchor::optimize_with_anchors;
 use self::helpers::*;
 use self::lower_core::*;
 use self::prepass::*;
@@ -922,8 +925,7 @@ fn demote_loop_hoisted_vconsts(
 
     let prof = compile_profile_enabled();
     let t_opt = prof.then(std::time::Instant::now);
-    ctx.optimize(jit_module.isa(), &mut Default::default())
-        .map_err(|e| CompileError::Cranelift(format!("optimize failed: {e:?}")))?;
+    optimize_with_anchors(ctx, jit_module.isa())?;
     if let Some(t0) = t_opt {
         eprintln!(
             "[vrooom-prof]   optimize(speed): {:.2} ms | blocks={} vals={}",

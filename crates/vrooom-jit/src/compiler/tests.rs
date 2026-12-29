@@ -13190,3 +13190,189 @@ pub(super) mod shader_clock {
         );
     }
 }
+
+#[test]
+fn values_shared_by_guarded_accesses_match_reference() {
+    // Each step is needed by a guarded store and by every later step. Some steps come from a
+    // divergent branch or a loop, so their anchors must stay inside that control flow.
+    const STEPS: usize = 24;
+    let mut body = String::new();
+    for i in 0..STEPS {
+        body += &match i % 6 {
+            3 => format!(
+                "if ((id & 1u) != 0u) {{ x = x * 1.5 + 0.25; b[{i}u * 4u + id] = x; x -= 2.0; }}\n"
+            ),
+            5 => format!("for (uint k = 0u; k <= id; k++) {{ x = x * 0.5 + float(k); b[{i}u * 4u + id] = x; }}\n"),
+            _ => format!("x = x * 0.75 + a[(id + {i}u) & 3u]; b[{i}u * 4u + id] = x;\n"),
+        };
+    }
+    let glsl = format!(
+        "#version 450
+layout(local_size_x = 4) in;
+layout(std430, set = 0, binding = 0) readonly buffer A {{ float a[]; }};
+layout(std430, set = 0, binding = 1) buffer B {{ float b[]; }};
+void main() {{
+    uint id = gl_LocalInvocationID.x;
+    precise float x = a[id];
+{body}}}
+"
+    );
+    let cs = compile_compute_shader(&compile_glsl("comp", &glsl), "main").expect("compile");
+
+    let a = [0.5f32, -3.0, 7.25, 11.0];
+    let mut expected = vec![-1.0f32; STEPS * 4];
+    for id in 0..4usize {
+        let mut x = a[id];
+        for i in 0..STEPS {
+            let out = &mut expected[i * 4 + id];
+            match i % 6 {
+                3 if id & 1 != 0 => {
+                    x = x * 1.5 + 0.25;
+                    *out = x;
+                    x -= 2.0;
+                }
+                3 => {}
+                5 => {
+                    for k in 0..=id {
+                        x = x * 0.5 + k as f32;
+                        *out = x;
+                    }
+                }
+                _ => {
+                    x = x * 0.75 + a[(id + i) & 3];
+                    *out = x;
+                }
+            }
+        }
+    }
+
+    // A full buffer, then one that ends after 10 steps: later stores must be dropped.
+    for bound in [STEPS * 4, 40] {
+        let mut b = vec![-1.0f32; STEPS * 4];
+        let mut desc = DescriptorTable::default();
+        desc.buffers[0][0] = DescriptorBufferBinding {
+            ptr: a.as_ptr() as *mut u8,
+            size: 16,
+        };
+        desc.buffers[0][1] = DescriptorBufferBinding {
+            ptr: b.as_mut_ptr().cast(),
+            size: bound as u64 * 4,
+        };
+        let mut ctx = ComputeWaveContext {
+            wave_width: 4,
+            local_linear_base: 0,
+            exec_mask: 0xF,
+            workgroup_id: [0, 0, 0],
+            _pad0: 0,
+            num_workgroups: [1, 1, 1],
+            _pad1: 0,
+            local_size: [4, 1, 1],
+            _pad2: 0,
+            descriptors: &desc,
+            push_constants: core::ptr::null(),
+            push_constants_size: 0,
+            resume_phase: 0,
+            workgroup_mem: core::ptr::null_mut(),
+            workgroup_mem_size: 0,
+            spill_stride: 0,
+            spill_ptr: core::ptr::null_mut(),
+            sg_scratch_write: core::ptr::null_mut(),
+            sg_scratch_read: core::ptr::null(),
+        };
+        assert_eq!(unsafe { (cs.entry_fn)(&mut ctx) }, 0);
+        assert_eq!(b[..bound], expected[..bound]);
+        assert!(b[bound..].iter().all(|&v| v == -1.0));
+    }
+}
+
+#[test]
+fn values_shared_by_guarded_accesses_survive_barriers() {
+    // Every step is needed by a guarded SSBO store, by a guarded LDS store and by all later
+    // steps, on both sides of the barriers that split the shader into coroutine phases. Between
+    // two barriers each invocation writes only its own LDS slot.
+    const STEPS: usize = 12;
+    let mut body = String::new();
+    for i in 0..STEPS {
+        body += &format!(
+            "x = x * 0.5 + float(id + {i}u); b[{i}u * 16u + id] = x; s[(id + {}u) & 15u] = x;\n",
+            i / 3
+        );
+        if i % 3 == 2 {
+            body += "barrier(); x += s[id ^ 1u]; barrier();\n";
+        }
+    }
+    let glsl = format!(
+        "#version 450
+layout(local_size_x = 16) in;
+layout(std430, set = 0, binding = 0) buffer B {{ float b[]; }};
+shared float s[16];
+void main() {{
+    uint id = gl_LocalInvocationID.x;
+    float x = float(id);
+{body}}}
+"
+    );
+    let cs = compile_compute_shader(&compile_glsl("comp", &glsl), "main").expect("compile");
+    assert!(cs.has_control_barrier);
+
+    let mut expected = vec![0.0f32; STEPS * 16];
+    let mut x: Vec<f32> = (0..16).map(|id| id as f32).collect();
+    let mut s = [0.0f32; 16];
+    for i in 0..STEPS {
+        for id in 0..16 {
+            x[id] = x[id] * 0.5 + (id + i) as f32;
+            expected[i * 16 + id] = x[id];
+            s[(id + i / 3) & 15] = x[id];
+        }
+        if i % 3 == 2 {
+            for id in 0..16 {
+                x[id] += s[id ^ 1];
+            }
+        }
+    }
+
+    for wave_width in [4u32, 16, 64] {
+        let mut b = vec![0.0f32; STEPS * 16];
+        let mut lds = vec![0u8; 65536];
+        let mut spill = vec![0u8; 4 * cs.spill_frame_bytes];
+        let mut desc = DescriptorTable::default();
+        desc.buffers[0][0] = DescriptorBufferBinding {
+            ptr: b.as_mut_ptr().cast(),
+            size: b.len() as u64 * 4,
+        };
+        let mut phase = 0u32;
+        loop {
+            let mut next_phase = 0u32;
+            for base in (0..16u32).step_by(wave_width as usize) {
+                let lanes = (16 - base).min(wave_width);
+                let mut ctx = ComputeWaveContext {
+                    wave_width,
+                    local_linear_base: base,
+                    exec_mask: (1u64 << lanes) - 1,
+                    workgroup_id: [0, 0, 0],
+                    _pad0: 0,
+                    num_workgroups: [1, 1, 1],
+                    _pad1: 0,
+                    local_size: [16, 1, 1],
+                    _pad2: 0,
+                    descriptors: &desc,
+                    push_constants: core::ptr::null(),
+                    push_constants_size: 0,
+                    resume_phase: phase,
+                    workgroup_mem: lds.as_mut_ptr(),
+                    workgroup_mem_size: lds.len() as u32,
+                    spill_stride: cs.spill_frame_bytes as u32,
+                    spill_ptr: spill[(base / 4) as usize * cs.spill_frame_bytes..].as_mut_ptr(),
+                    sg_scratch_write: core::ptr::null_mut(),
+                    sg_scratch_read: core::ptr::null(),
+                };
+                next_phase = next_phase.max(unsafe { (cs.entry_fn)(&mut ctx) });
+            }
+            if next_phase == 0 {
+                break;
+            }
+            phase = next_phase;
+        }
+        assert_eq!(b, expected, "W={wave_width}");
+    }
+}
