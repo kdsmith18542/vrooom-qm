@@ -1,5 +1,9 @@
 # VROOOM — **V**ulkan **R**ust **O**ut-**o**f-**O**rder **M**achine
 
+[![CI](https://github.com/kdsmith18542/vrooom-qm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kdsmith18542/vrooom-qm/actions/workflows/ci.yml)
+[![CodeQL](https://github.com/kdsmith18542/vrooom-qm/actions/workflows/github-code-scanning/codeql/badge.svg?branch=main)](https://github.com/kdsmith18542/vrooom-qm/actions/workflows/github-code-scanning/codeql)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+
 > *"No OOM in VROOOM."*
 
 **VROOOM** is a 64-bit software Vulkan 1.4 Installable Client Driver (ICD) written in Rust (+ minimal C Wayland/XCB/Xlib WSI), powered by **Cranelift** for wide-wave SIMD shader & sampler JIT compilation, portable **`fearless_simd`** runtime kernels, and direct-threaded command buffer replay.
