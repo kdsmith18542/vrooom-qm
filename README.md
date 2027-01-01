@@ -1,8 +1,9 @@
 # VROOOM — **V**ulkan **R**ust **O**ut-**o**f-**O**rder **M**achine
 
-[![CI](https://github.com/kdsmith18542/vrooom-qm/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/kdsmith18542/vrooom-qm/actions/workflows/ci.yml)
+[![CI](https://img.shields.io/github/actions/workflow/status/kdsmith18542/vrooom-qm/ci.yml?branch=main&label=CI)](https://github.com/kdsmith18542/vrooom-qm/actions/workflows/ci.yml?query=branch%3Amain)
 [![CodeQL](https://github.com/kdsmith18542/vrooom-qm/actions/workflows/github-code-scanning/codeql/badge.svg?branch=main)](https://github.com/kdsmith18542/vrooom-qm/actions/workflows/github-code-scanning/codeql)
-[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![License](https://img.shields.io/github/license/kdsmith18542/vrooom-qm)](LICENSE)
+[![Rust 1.96](https://img.shields.io/badge/Rust-1.96-orange)](https://www.rust-lang.org/)
 
 > *"No OOM in VROOOM."*
 
@@ -21,7 +22,7 @@ See [docs/DESIGN.md](docs/DESIGN.md) for the full architecture, [AGENTS.md](AGEN
 
 ## Installing a Release (Linux)
 
-Prebuilt Linux `x86_64` and `aarch64` archives are published on the [GitHub Releases](https://github.com/google/vrooom/releases) page with `SHA256SUMS` and SLSA build-provenance attestations.
+Prebuilt Linux `x86_64` and `aarch64` archives are published on the [GitHub Releases](https://github.com/kdsmith18542/vrooom-qm/releases) page with `SHA256SUMS` and SLSA build-provenance attestations.
 
 Each archive (`vrooom-<version>-linux-<arch>.tar.gz`) contains `libvulkan_vrooom.so`, `vrooom_icd.<arch>.json` (preconfigured with `"library_path": "./libvulkan_vrooom.so"`), `LICENSE`, `README.md`, and `CHANGELOG.md`.
 
@@ -82,9 +83,50 @@ Requires `--recursive` submodules (`Vulkan-Headers`, `SPIRV-Headers`, `vulkan-ob
 ./scripts/codegen.sh
 ```
 
-## Contributing & Security
+## Documentation
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines and [SECURITY.md](SECURITY.md) for vulnerability reporting.
+| Page | Contents |
+| --- | --- |
+| [Design](docs/DESIGN.md) | architecture, pipeline, scheduler, JIT, WSI and milestones |
+| [Contributing map](docs/CONTRIBUTING_MAP.md) | where to change each subsystem and the feature-wiring checklist |
+| [Android](docs/ANDROID.md) | AOSP SP-HAL integration and standalone smoke testing |
+| [Development](docs/development.md) | layout, building, tests, CI and releases |
+| [Contributing](CONTRIBUTING.md) | contribution process and pre-PR checks |
+| [Security policy](SECURITY.md) | reporting and scope |
+| [Changelog](CHANGELOG.md) | release history |
+| [Fuzz harnesses](fuzz/README.md) | cargo-fuzz targets, Miri and corpus seeding |
+| [Explainer](docs/explainer/index.html) | interactive architecture explainer |
+| [Shadertoy examples](examples/shadertoy/README.md) | compile-scaling benchmarks and showcase shaders |
+
+## Development
+
+Rust **1.96.0+** is required (MSRV pinned in `Cargo.toml`). The pre-generated
+Vulkan/SPIR-V bindings are checked in, so the workspace builds without git
+submodules. Common checks:
+
+```bash
+cargo fmt --all -- --check
+cargo fmt --manifest-path fuzz/Cargo.toml --all -- --check
+cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+cargo build --workspace --release
+VROOOM_VERIFY_IR=1 cargo test --workspace --release
+./scripts/run_vk_tests.sh --driver vrooom --suite local
+```
+
+CI lints on Ubuntu 24.04 and runs checks, tests and the headless C smoke suite
+on Linux x86_64 and aarch64. See [Development](docs/development.md) for the
+full CI and release process and [CONTRIBUTING.md](CONTRIBUTING.md) for the
+PR checklist.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for contribution guidelines. Changes to
+`AGENTS.md`, `.github/workflows/`, `crates/vrooom-icd/build.rs` or `scripts/`
+require maintainer review.
+
+## Security
+
+Please report vulnerabilities as described in the [security policy](SECURITY.md).
 
 Eligibility for the [Google Open Source Software Vulnerability Rewards Program](https://bughunters.google.com/open-source-security) is determined by the [Google Open Source Software Vulnerability Reward Program Rules](https://bughunters.google.com/about/rules/open-source/google-open-source-software-vulnerability-reward-program-rules).
 
