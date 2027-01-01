@@ -1,0 +1,35 @@
+# Keeps the GitHub Actions in .github/workflows and Cargo dependencies current.
+# The workflows pin each Action to a full commit SHA with its version in a
+# comment; Dependabot updates both together in one weekly PR.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: ci
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      cargo:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: deps
+  - package-ecosystem: cargo
+    directory: /fuzz
+    schedule:
+      interval: weekly
+    groups:
+      cargo-fuzz:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: deps
